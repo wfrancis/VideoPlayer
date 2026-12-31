@@ -1,12 +1,9 @@
 # Video Player
 
-[![CI](https://github.com/wfrancis/VideoPlayer/actions/workflows/ci.yml/badge.svg)](https://github.com/wfrancis/VideoPlayer/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/wfrancis/VideoPlayer)](https://github.com/wfrancis/VideoPlayer/releases)
 [![License](https://img.shields.io/github/license/wfrancis/VideoPlayer)](LICENSE)
 
-QuickTime is too limited. VLC is too bloated. Most free `.mp4` players still miss the basic features people actually want.
-
-Video Player is an open source macOS player built around the stuff that actually matters in daily use: smooth scrubbing, real skip controls, zoom and crop modes, subtitle timing, playback memory, fullscreen, mini-player mode, and a scriptable local control API.
+Video Player is an open source macOS player for reviewing local video. Step through a play frame by frame, bookmark a moment, or loop a sequence while you work in another app.
 
 <img src="assets/icon.png" alt="Video Player icon" width="180">
 
@@ -18,6 +15,8 @@ Video Player is an open source macOS player built around the stuff that actually
 
 ## Features
 
+- Frame stepping with the keyboard, playback controls or Quick Keys
+- Per-video bookmarks, precise timestamps and replay loops
 - Smooth timeline scrubbing with `5s`, `10s`, and `30s` skip intervals
 - Optional Remote Mode for one-handed replay with Xencelabs Quick Keys, even while another app has focus
 - Zoom, fit, fill, and stretch crop modes
@@ -33,6 +32,7 @@ Video Player is an open source macOS player built around the stuff that actually
 ## Project Layout
 
 - `video_player.py`: main desktop app
+- `review.py`: timeline, timestamp formatting and bookmark navigation
 - `video_player_metadata.py`: version, bundle, and settings metadata
 - `macos_quick_keys.py` and `quick_keys_profile.py`: built-in remote controls and screen labels
 - `jog_frame_cache.py`: full-resolution frames for the jog dial
@@ -77,9 +77,27 @@ Change the control port:
 python3 video_player.py --control-port 9988
 ```
 
+## Review a sequence
+
+Open **Review** beside the timeline or right-click the video. These controls work with Remote Mode on or off.
+
+| Key | Action |
+| --- | --- |
+| `A` / `D` | Pause and step one frame backward / forward |
+| `Command+Shift+C` | Copy the timestamp with milliseconds |
+| `B` | Bookmark the current picture |
+| `Shift+N` / `N` | Jump to the previous / next bookmark, wrapping at either end |
+| `I` | Set the loop start |
+| `O` | Set the end and start replaying the selection |
+| `R` | Stop repeating or replay the same selection again |
+
+Hover over the timeline to see a timestamp. Click a gold tick above the track to return to a bookmark. **Review → Go to Bookmark** lists the exact times, including marks that overlap on a long video. Use **Review → Remove Bookmark** to delete one. Bookmarks are saved locally by file path and survive restarting the app. Moving or renaming a video changes its path.
+
+The line below the timeline shows the loop range. Stepping a frame or seeking outside that range switches repeat off. **Review → Clear Loop** or opening another video clears the selection. Playback loops use the media clock, so the cut can vary slightly with playback speed and decoder timing.
+
 ## HTTP Control API
 
-By default the app starts a local HTTP server on `127.0.0.1:9876`.
+By default the app starts a local HTTP server on `127.0.0.1:9876`. The state snapshot includes `pid`, `bookmarks_ms`, `loop_start_ms`, `loop_end_ms` and `loop_enabled`.
 
 Useful endpoints:
 
@@ -127,6 +145,14 @@ If the player is listening on a different base URL:
 VIDEO_PLAYER_BASE_URL=http://127.0.0.1:9988 python3 video_player_mcp/server.py
 ```
 
+## Tests
+
+Run the offscreen tests with the runtime dependencies installed. A full FFmpeg installation on your PATH enables the playback tests, which generate their own silent clip.
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
 ## Build A Standalone App
 
 Install build dependencies:
@@ -147,12 +173,12 @@ That script will:
 - build a standalone `.app` with PyInstaller
 - ad-hoc sign the app for local use
 - produce a `.zip` and `.dmg`
-- optionally replace the installed copy in `/Applications`
+- install in `/Applications` and keep the previous copy under `video-player-build/release/`. Pass `--skip-install` for a build only.
 
 Run the smoke test after packaging:
 
 ```bash
-./video-player-build/smoke_test.sh "/Applications/Video Player.app" /tmp/video_player_resume_test.mp4
+./video-player-build/smoke_test.sh "/Applications/Video Player.app"
 ```
 
 More release details live in [video-player-build/README.md](video-player-build/README.md).

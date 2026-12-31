@@ -1,7 +1,6 @@
 """Keep a bounded run of native video frames ready for the jog dial."""
 
 import bisect
-import ctypes
 import os
 import queue
 import re
@@ -69,7 +68,7 @@ class JogFrameCache(QObject):
         self._active = None
         self._pending = None
         self._last_attempt = None
-        self._failed = False
+        self._empty_window = None
         self._lock = threading.RLock()
         self._generation = 0
         self._worker = None
@@ -101,26 +100,41 @@ class JogFrameCache(QObject):
             self._format = surface
             self._frame_bytes = width * height * 3 // 2
             self._limit = min(MAX_FRAMES, MAX_CACHE_BYTES // self._frame_bytes)
-        if self._failed or self._limit < 5:
+        if self._limit < 5:
             return
 
+        # A burst of dial input may be combined into a single multi-frame step.
+        direction = (direction > 0) - (direction < 0)
         bias = direction * (self._limit // 5)
         # Fetch further ahead, but retain enough behind for an abrupt turn
         # in the other direction.
         self._focus = position + direction * (self._limit // 9) * span
+        before = self._limit // 2 - bias
+        duration = duration_ms * 1000
+        start = max(0, min(position - before * span, duration - (self._limit - 2) * span))
+        window = DecodeWindow(start, span, self._limit)
+
+        # Only the latest request matters, even if it is a cache hit. A
+        # distant seek should not wait for an unrelated full-resolution decode.
+        self._pending = None
+        if self._active is not None and (
+            window.end <= self._active.start or window.start >= self._active.end
+        ):
+            self._cancel_decode()
+
         index = self._find(reference)
         margin = min(20, self._limit * 5 // 12)
         if index is not None and (
             (direction > 0 or index >= margin or self._starts[0] < span)
             and (direction < 0 or len(self._starts) - index > margin
-                 or self._starts[-1] + 2 * span >= duration_ms * 1000)
+                 or self._starts[-1] + 2 * span >= duration)
+            and self._contiguous(
+                index if direction > 0 else max(0, index - margin),
+                index if direction < 0 else min(len(self._starts) - 1, index + margin),
+            )
         ):
             return
 
-        before = self._limit // 2 - bias
-        duration = duration_ms * 1000
-        start = max(0, min(position - before * span, duration - (self._limit - 2) * span))
-        window = DecodeWindow(start, span, self._limit)
         if self._active is not None and self._active.start <= position <= self._active.end:
             if self._active.start <= max(0, position - margin * span * (direction <= 0)) and (
                 self._active.end >= min(duration, position + margin * span * (direction >= 0))
@@ -128,6 +142,8 @@ class JogFrameCache(QObject):
                 return
         # Avoid retrying a range where FFmpeg already ran but supplied no
         # usable frames, for example when the track stops before the container.
+        if self._empty_window is not None and self._empty_window.start <= position < self._empty_window.end:
+            return
         if self._last_attempt is not None and abs(self._last_attempt.start - start) < span:
             return
         self._pending = window
@@ -164,13 +180,8 @@ class JogFrameCache(QObject):
         target = index + steps
         if not 0 <= target < len(self._starts):
             return None
-        # An old and a new window may briefly have a gap on a seek. Don't
-        # treat separated frames as adjacent.
         start, end = sorted((index, target))
-        if any(
-            self._starts[i + 1] - (self._starts[i] + self._frames[self._starts[i]][0]) > PTS_TOLERANCE_US
-            for i in range(start, end)
-        ):
+        if not self._contiguous(start, end):
             return None
         stamp = self._starts[target]
         duration, pixels = self._frames[stamp]
@@ -181,24 +192,37 @@ class JogFrameCache(QObject):
                 end_stamp = next_stamp
         return self._format, stamp, end_stamp, pixels
 
+    def _contiguous(self, start, end):
+        # An old and a new window can coexist after a seek. Don't count
+        # frames across a gap as available neighbors for jogging or prefetch.
+        return all(
+            self._starts[i + 1] - (self._starts[i] + self._frames[self._starts[i]][0]) <= PTS_TOLERANCE_US
+            for i in range(start, end)
+        )
+
+    def _cancel_decode(self):
+        self._generation += 1
+        self._pending = None
+        self._active = None
+        self._last_attempt = None
+        if self._process is not None:
+            self._process.kill()
+
     def clear(self):
         with self._lock:
-            self._generation += 1
-            self._pending = None
-            self._active = None
-            self._last_attempt = None
-            self._failed = False
+            self._cancel_decode()
+            self._empty_window = None
             self._path = None
             self._format = None
             self._frames.clear()
             self._starts.clear()
-            if self._process is not None:
-                self._process.kill()
 
     def _find(self, reference):
         if not self._starts or not reference.isValid() or reference.surfaceFormat() != self._format:
             return None
         stamp = reference.startTime()
+        if stamp < 0:
+            return None
         index = bisect.bisect_left(self._starts, stamp)
         for candidate in (index, index - 1):
             if 0 <= candidate < len(self._starts) and abs(self._starts[candidate] - stamp) <= PTS_TOLERANCE_US:
@@ -211,18 +235,23 @@ class JogFrameCache(QObject):
             planes = ((width, height), (width, height // 2))
         else:
             planes = ((width, height), (width // 2, height // 2), (width // 2, height // 2))
-        offset = 0
+        # Slicing bytes allocates a temporary copy of each plane (several
+        # MiB at 4K) on the GUI thread. Views copy directly into Qt's buffer.
+        src = memoryview(pixels)
         for plane, (row_bytes, rows) in enumerate(planes):
-            dst = int(frame.bits(plane))
+            bits = frame.bits(plane)
+            bits.setsize(frame.mappedBytes(plane))
+            dst = memoryview(bits)
             stride = frame.bytesPerLine(plane)
             size = row_bytes * rows
             if stride == row_bytes:
-                ctypes.memmove(dst, pixels[offset:offset + size], size)
+                dst[:size] = src[:size]
             else:
                 for row in range(rows):
-                    begin = offset + row * row_bytes
-                    ctypes.memmove(dst + row * stride, pixels[begin:begin + row_bytes], row_bytes)
-            offset += size
+                    begin = row * row_bytes
+                    offset = row * stride
+                    dst[offset:offset + row_bytes] = src[begin:begin + row_bytes]
+            src = src[size:]
 
     def _start_pending(self):
         with self._lock:
@@ -272,11 +301,19 @@ class JogFrameCache(QObject):
             with self._lock:
                 if self._generation != generation:
                     return
-                self._process = subprocess.Popen(
-                    command, stdin=subprocess.DEVNULL,
-                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                )
-                process = self._process
+            # Spawning FFmpeg can take a while. Qt must remain free to seek
+            # or clear the cache even before the process handle is available.
+            process = subprocess.Popen(
+                command, stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            )
+            with self._lock:
+                self._process = process
+                cancelled = self._generation != generation
+            if cancelled:
+                process.kill()
+                process.communicate()
+                return
             timer = threading.Timer(DECODE_TIMEOUT_S, process.kill)
             timer.daemon = True
             timer.start()
@@ -313,9 +350,7 @@ class JogFrameCache(QObject):
                 self._process = None
                 if self._generation == generation:
                     self._active = None
-                    if not received and not self._starts:
-                        self._failed = True
-                        self._pending = None
+                    self._empty_window = None if received else window
             try:
                 self._worker_done.emit()
             except RuntimeError:

@@ -98,6 +98,8 @@ fi
 "$VENV/bin/python" -m py_compile \
   "$SRC" \
   "$METADATA" \
+  "$ROOT_DIR/review.py" \
+  "$ROOT_DIR/jog_frame_cache.py" \
   "$ROOT_DIR/video_player_mcp/server.py"
 
 /usr/bin/swift "$ICON_SWIFT" "$ICON_PNG"
@@ -201,6 +203,12 @@ Video Player $APP_VERSION
 The app includes the decoder for smooth full-resolution scrubbing and automatically
 sets up the remote buttons and screen labels. Remote Mode starts enabled on a new Mac.
 
+Use the Review menu for frame steps, bookmarks and replay loops.
+A / D: previous / next frame
+B: bookmark the picture. Shift+N / N: previous / next bookmark
+I / O: set the start and end of a loop. R: toggle repeat
+Command+Shift+C: copy timestamp
+
 Dial center: Play/Pause
 Dial rotation: 24 frames per quarter turn
 Rows from the dial down, left / right:
@@ -220,10 +228,7 @@ TXT
   "$DMG_PATH" >/dev/null
 
 if [[ "$INSTALL_APP" -eq 1 ]]; then
-  /usr/bin/pkill -f "/Applications/${APP_NAME}.app" >/dev/null 2>&1 || true
-  /bin/rm -rf "$INSTALL_PATH"
-  /bin/cp -R "$APP_BUNDLE" "$INSTALL_PATH"
-  sign_bundle "$INSTALL_PATH"
+  "$SCRIPT_DIR/install_app.sh"
 fi
 
 echo "Built app: $APP_BUNDLE"
