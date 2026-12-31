@@ -86,7 +86,7 @@ async def list_tools() -> list[Tool]:
                  "properties": {"seconds": {"type": "number"}},
                  "required": ["seconds"],
              }),
-        Tool(name="set_speed", description="Set playback rate (e.g. 0.25, 0.5, 1, 2, 3)",
+        Tool(name="set_speed", description="Set playback rate from 0.1 to 3 (0.1 for slow motion, 1 for normal)",
              inputSchema={
                  "type": "object",
                  "properties": {"rate": {"type": "number"}},

@@ -204,6 +204,8 @@ The app includes the decoder for smooth full-resolution scrubbing and automatica
 sets up the remote buttons and screen labels. Remote Mode starts enabled on a new Mac.
 
 Use the Review menu for frame steps, bookmarks and replay loops.
+Press T for 0.1× slow motion and again to return to your previous speed.
+Press 3 for normal speed. Use ••• for volume, zoom, skip interval and Remote Mode.
 A / D: previous / next frame
 B: bookmark the picture. Shift+N / N: previous / next bookmark
 I / O: set the start and end of a loop. R: toggle repeat

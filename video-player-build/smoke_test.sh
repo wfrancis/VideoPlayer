@@ -100,6 +100,21 @@ with tempfile.TemporaryDirectory(prefix="video-player-smoke-") as directory:
             request("/seek", {"seconds": target / 1000})
             wait_for("paused seek", lambda s: not s["playing"] and abs(s["position_ms"] - target) <= 50)
             print(f"Verified playback, pause and seek to {target} ms")
+            if duration >= 4000:
+                request("/speed", {"rate": 0.1})
+                wait_for("paused slow motion", lambda s: s["rate"] == 0.1 and not s["playing"])
+                request("/play", {})
+                before = wait_for("slow playback", lambda s: s["playing"] and s["position_ms"] > target + 80)
+                start = time.monotonic()
+                time.sleep(3)
+                after = request("/state")
+                elapsed = time.monotonic() - start
+                measured = (after["position_ms"] - before["position_ms"]) / (1000 * elapsed)
+                if not 0.06 <= measured <= 0.14:
+                    raise SystemExit(f"Expected 0.1x playback, measured {measured:.3f}x")
+                request("/speed", {"rate": 1})
+                wait_for("normal speed", lambda s: s["rate"] == 1 and s["playing"])
+                print(f"Verified 0.1x playback (measured {measured:.3f}x) and return to 1x")
     finally:
         process.terminate()
         try:

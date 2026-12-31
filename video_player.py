@@ -58,6 +58,8 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QSlider,
     QWidget,
+    QWidgetAction,
+    QGridLayout,
     QHBoxLayout,
     QVBoxLayout,
 )
@@ -83,7 +85,8 @@ from video_player_metadata import (
     LEGACY_SETTINGS_ORG,
 )
 
-SPEEDS = (0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0)
+SLOW_MOTION_RATE = 0.1
+SPEEDS = (SLOW_MOTION_RATE, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0)
 KEY_SPEEDS = (0.5, 0.75, 1.0, 1.5, 2.0)
 SKIP_PRESETS = (5, 10, 30)
 DEFAULT_SKIP = 5
@@ -329,15 +332,16 @@ class VideoApp(QApplication):
             QFrame#overlayShell {
                 background: rgba(16, 22, 32, 232);
                 border: 1px solid rgba(255, 255, 255, 34);
-                border-radius: 14px;
+                border-radius: 11px;
             }
             QPushButton#controlButton, QPushButton#remoteModeButton {
                 color: #eef3f8;
                 background: transparent;
                 border: none;
-                border-radius: 9px;
-                padding: 5px 10px;
-                min-height: 26px;
+                border-radius: 6px;
+                padding: 0 5px;
+                min-height: 28px;
+                font-size: 12px;
                 font-weight: 600;
             }
             QPushButton#controlButton:hover, QPushButton#remoteModeButton:hover {
@@ -357,11 +361,11 @@ class VideoApp(QApplication):
                 color: #f6f9fc;
                 background: #0879e6;
                 border: none;
-                min-width: 36px;
-                max-width: 36px;
-                min-height: 36px;
-                max-height: 36px;
-                border-radius: 18px;
+                min-width: 28px;
+                max-width: 28px;
+                min-height: 28px;
+                max-height: 28px;
+                border-radius: 14px;
                 padding: 0;
             }
             QPushButton#transportButton:hover {
@@ -387,18 +391,20 @@ class VideoApp(QApplication):
             }
             QComboBox#controlCombo {
                 color: #eef3f8;
-                background: transparent;
+                background: rgba(255, 255, 255, 22);
                 border: none;
-                border-radius: 9px;
-                padding: 4px 8px;
-                min-width: 62px;
+                border-radius: 6px;
+                font-size: 12px;
+                font-weight: 600;
+                padding: 0 4px;
+                min-height: 26px;
             }
             QComboBox#controlCombo:hover {
-                background: rgba(255, 255, 255, 0.08);
+                background: rgba(255, 255, 255, 40);
             }
             QComboBox#controlCombo::drop-down {
                 border: none;
-                width: 20px;
+                width: 15px;
             }
             QComboBox#controlCombo QAbstractItemView {
                 background: #121822;
@@ -461,11 +467,10 @@ class VideoApp(QApplication):
             }
             QLabel#timeLabel {
                 color: #f4f7fb;
-                font-size: 13px;
-                font-weight: 700;
+                font-size: 12px;
+                font-weight: 600;
                 background: transparent;
                 border: none;
-                padding: 0 2px 0 6px;
             }
             QLabel#osdLabel {
                 color: #ffffff;
@@ -720,6 +725,23 @@ class VideoView(QGraphicsView):
         event.ignore()
 
 
+class ControlCombo(QComboBox):
+    """Keep the drop-down indicator visible over dark video controls."""
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("controlCombo")
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QColor("#c4d0df"))
+        x, y = self.width() - 11, self.height() // 2
+        painter.drawLine(x - 3, y - 1, x, y + 2)
+        painter.drawLine(x, y + 2, x + 3, y - 1)
+
+
 class GradientPanel(QFrame):
     def __init__(self, edge, parent=None):
         super().__init__(parent)
@@ -810,6 +832,7 @@ class Player(QMainWindow):
         self.subtitle_file = None
         self.subtitle_text = ""
         self._pitch_compensation_enabled = None
+        self._speed_before_slow_motion = 1.0
 
         self._state_lock = threading.Lock()
         self._state = {
@@ -1060,34 +1083,51 @@ class Player(QMainWindow):
     def _build_controls(self):
         self.top_panel.hide()
 
-        bottom_layout = QVBoxLayout(self.bottom_panel)
-        bottom_layout.setContentsMargins(18, 6, 18, 10)
-        bottom_layout.setSpacing(6)
-
-        self.transport_shell = QFrame(self.bottom_panel)
-        self.transport_shell.setObjectName("overlayShell")
-        self.transport_shell.setMaximumWidth(760)
-        shell_layout = QVBoxLayout(self.transport_shell)
-        shell_layout.setContentsMargins(14, 8, 14, 8)
-        shell_layout.setSpacing(6)
-
+        bottom_layout = QHBoxLayout(self.bottom_panel)
+        bottom_layout.setContentsMargins(12, 4, 12, 8)
         self.timeline_shell = QFrame(self.bottom_panel)
         self.timeline_shell.setObjectName("overlayShell")
-        self.timeline_shell.setMaximumWidth(880)
-        timeline_shell_layout = QVBoxLayout(self.timeline_shell)
-        timeline_shell_layout.setContentsMargins(14, 8, 14, 8)
-        timeline_shell_layout.setSpacing(0)
+        self.timeline_shell.setMaximumWidth(960)
+        bottom_layout.addStretch()
+        bottom_layout.addWidget(self.timeline_shell, 1)
+        bottom_layout.addStretch()
+        timeline_row = QHBoxLayout(self.timeline_shell)
+        timeline_row.setContentsMargins(8, 5, 8, 5)
+        timeline_row.setSpacing(4)
 
-        timeline_row = QHBoxLayout()
-        timeline_row.setSpacing(10)
+        self.frame_back_btn = QPushButton()
+        self.frame_back_btn.setObjectName("controlButton")
+        self.frame_back_btn.setIcon(transport_icon(step=-1))
+        self.frame_back_btn.setToolTip("Previous frame (A)")
+        self.frame_back_btn.setAccessibleName("Previous frame")
+        self.frame_back_btn.clicked.connect(lambda: self._jog_steps(-1))
 
-        self.mini_play_btn = QPushButton()
-        self.mini_play_btn.setObjectName("transportButton")
-        self.mini_play_btn.setIcon(transport_icon())
-        self.mini_play_btn.setAccessibleName("Play or pause")
-        self.mini_play_btn.clicked.connect(self.toggle_play)
-        self.mini_play_btn.hide()
-        timeline_row.addWidget(self.mini_play_btn)
+        self.play_btn = QPushButton()
+        self.play_btn.setObjectName("transportButton")
+        self.play_btn.setIcon(transport_icon())
+        self.play_btn.setAccessibleName("Play or pause")
+        self.play_btn.setToolTip("Play or pause (Space or K)")
+        self.play_btn.clicked.connect(self.toggle_play)
+
+        self.frame_fwd_btn = QPushButton()
+        self.frame_fwd_btn.setObjectName("controlButton")
+        self.frame_fwd_btn.setIcon(transport_icon(step=1))
+        self.frame_fwd_btn.setToolTip("Next frame (D)")
+        self.frame_fwd_btn.setAccessibleName("Next frame")
+        self.frame_fwd_btn.clicked.connect(lambda: self._jog_steps(1))
+
+        self.back_btn = QPushButton()
+        self.back_btn.setObjectName("controlButton")
+        self.back_btn.clicked.connect(lambda: self.skip(-self._skip_interval_ms()))
+
+        self.fwd_btn = QPushButton()
+        self.fwd_btn.setObjectName("controlButton")
+        self.fwd_btn.clicked.connect(lambda: self.skip(self._skip_interval_ms()))
+
+        for button in (self.back_btn, self.frame_back_btn, self.play_btn,
+                       self.frame_fwd_btn, self.fwd_btn):
+            timeline_row.addWidget(button)
+        timeline_row.addSpacing(4)
 
         self.slider = ReviewTimeline()
         self.slider.setObjectName("seekSlider")
@@ -1101,6 +1141,15 @@ class Player(QMainWindow):
         self.time_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         timeline_row.addWidget(self.time_label)
 
+        self.speed_combo = ControlCombo()
+        self.speed_combo.setAccessibleName("Playback speed")
+        self.speed_combo.setFixedWidth(64)
+        self.speed_combo.setToolTip("Playback speed ([ and ]) · T toggles 0.1×")
+        for speed in SPEEDS:
+            self.speed_combo.addItem(f"{speed:g}×", speed)
+        self.speed_combo.setCurrentIndex(self.speed_combo.findData(1.0))
+        self.speed_combo.currentIndexChanged.connect(self._on_speed_changed)
+        timeline_row.addWidget(self.speed_combo)
         self.review_btn = QPushButton("Review ▾")
         self.review_btn.setObjectName("controlButton")
         self.review_btn.setToolTip("Frame steps, bookmarks and replay loop")
@@ -1114,6 +1163,84 @@ class Player(QMainWindow):
         self.exit_mini_btn.hide()
         timeline_row.addWidget(self.exit_mini_btn)
 
+        self.more_btn = QPushButton("•••")
+        self.more_btn.setObjectName("controlButton")
+        self.more_btn.setAccessibleName("More controls")
+        self.more_btn.setToolTip("Volume, zoom, skip interval and Remote Mode")
+        self.more_btn.setFixedWidth(32)
+        timeline_row.addWidget(self.more_btn)
+        self._build_more_controls()
+        for widget in (
+            self.frame_back_btn, self.frame_fwd_btn, self.exit_mini_btn,
+            self.play_btn, self.back_btn, self.fwd_btn, self.speed_combo,
+            self.more_btn, self.timeline_shell,
+        ):
+            widget.installEventFilter(self)
+
+    def _build_more_controls(self):
+        # A transient popup keeps the full timeline available at smaller widths.
+        menu = QMenu(self.more_btn)
+        self.transport_shell = QFrame()
+        layout = QGridLayout(self.transport_shell)
+        layout.setContentsMargins(12, 8, 12, 8)
+        layout.setHorizontalSpacing(8)
+        layout.setVerticalSpacing(4)
+
+        self.skip_combo = ControlCombo()
+        for seconds in SKIP_PRESETS:
+            self.skip_combo.addItem(f"{seconds}s", seconds)
+        index = self.skip_combo.findData(self.skip_seconds)
+        if index < 0:
+            self.skip_combo.addItem(f"{self.skip_seconds}s", self.skip_seconds)
+            index = self.skip_combo.count() - 1
+        self.skip_combo.setCurrentIndex(index)
+        self.skip_combo.setAccessibleName("Skip interval")
+        self.skip_combo.setToolTip("Skip interval")
+        self.skip_combo.currentIndexChanged.connect(self._on_skip_changed)
+        self._on_skip_changed(self.skip_combo.currentIndex())
+
+        self.mute_btn = QPushButton("Mute")
+        self.mute_btn.setObjectName("controlButton")
+        self.mute_btn.setCheckable(True)
+        self.mute_btn.clicked.connect(lambda checked: self.set_muted(checked, show_osd=True))
+
+        self.volume_slider = QSlider(Qt.Orientation.Horizontal)
+        self.volume_slider.setObjectName("volumeSlider")
+        self.volume_slider.setRange(0, 100)
+        self.volume_slider.setValue(int(round(self.audio.volume() * 100)))
+        self.volume_slider.setMinimumWidth(54)
+        self.volume_slider.setMaximumWidth(116)
+        self.volume_slider.setAccessibleName("Volume")
+        self.volume_slider.valueChanged.connect(
+            lambda value: self.set_volume(value / 100.0, show_osd=False)
+        )
+
+        self.zoom_out_btn = QPushButton("−")
+        self.zoom_out_btn.setObjectName("controlButton")
+        self.zoom_out_btn.setToolTip("Zoom out")
+        self.zoom_out_btn.clicked.connect(lambda: self.zoom_by(1 / 1.15))
+
+        self.zoom_reset_btn = QPushButton("100%")
+        self.zoom_reset_btn.setObjectName("controlButton")
+        self.zoom_reset_btn.setToolTip("Reset zoom")
+        self.zoom_reset_btn.clicked.connect(self.reset_zoom)
+
+        self.zoom_in_btn = QPushButton("+")
+        self.zoom_in_btn.setObjectName("controlButton")
+        self.zoom_in_btn.setToolTip("Zoom in")
+        self.zoom_in_btn.clicked.connect(lambda: self.zoom_by(1.15))
+
+        layout.addWidget(QLabel("Volume"), 0, 0)
+        layout.addWidget(self.volume_slider, 0, 1)
+        layout.addWidget(self.mute_btn, 0, 2)
+        layout.addWidget(QLabel("Zoom"), 1, 0)
+        zoom = QHBoxLayout()
+        zoom.setSpacing(2)
+        for button in (self.zoom_out_btn, self.zoom_reset_btn, self.zoom_in_btn):
+            zoom.addWidget(button)
+        layout.addLayout(zoom, 1, 1, 1, 2)
+        layout.addWidget(QLabel("Skip by"), 2, 0)
+        layout.addWidget(self.skip_combo, 2, 1, 1, 2)
         if sys.platform == "darwin":
             self.replay_remote_btn = QPushButton("Remote Mode")
             self.replay_remote_btn.setObjectName("remoteModeButton")
@@ -1124,143 +1251,12 @@ class Player(QMainWindow):
             )
             self.replay_remote_btn.toggled.connect(self._set_replay_remote)
             self.replay_remote_btn.installEventFilter(self)
-            timeline_row.addWidget(self.replay_remote_btn)
+            layout.addWidget(self.replay_remote_btn, 3, 0, 1, 3)
 
-        timeline_shell_layout.addLayout(timeline_row)
-
-        timeline_wrap = QHBoxLayout()
-        timeline_wrap.setContentsMargins(0, 0, 0, 0)
-        timeline_wrap.addStretch()
-        timeline_wrap.addWidget(self.timeline_shell, 1)
-        timeline_wrap.addStretch()
-        bottom_layout.addLayout(timeline_wrap)
-
-        controls_row = QHBoxLayout()
-        controls_row.setContentsMargins(0, 0, 0, 0)
-        controls_row.setSpacing(8)
-
-        self.frame_back_btn = QPushButton()
-        self.frame_back_btn.setObjectName("controlButton")
-        self.frame_back_btn.setIcon(transport_icon(step=-1))
-        self.frame_back_btn.setToolTip("Previous frame (A)")
-        self.frame_back_btn.setAccessibleName("Previous frame")
-        self.frame_back_btn.clicked.connect(lambda: self._jog_steps(-1))
-        controls_row.addWidget(self.frame_back_btn)
-
-        self.play_btn = QPushButton()
-        self.play_btn.setObjectName("transportButton")
-        self.play_btn.setIcon(transport_icon())
-        self.play_btn.setAccessibleName("Play or pause")
-        self.play_btn.setToolTip("Play or pause (Space or K)")
-        self.play_btn.clicked.connect(self.toggle_play)
-        controls_row.addWidget(self.play_btn)
-
-        self.frame_fwd_btn = QPushButton()
-        self.frame_fwd_btn.setObjectName("controlButton")
-        self.frame_fwd_btn.setIcon(transport_icon(step=1))
-        self.frame_fwd_btn.setToolTip("Next frame (D)")
-        self.frame_fwd_btn.setAccessibleName("Next frame")
-        self.frame_fwd_btn.clicked.connect(lambda: self._jog_steps(1))
-        controls_row.addWidget(self.frame_fwd_btn)
-        controls_row.addStretch()
-
-        self.back_btn = QPushButton()
-        self.back_btn.setObjectName("controlButton")
-        self.back_btn.clicked.connect(lambda: self.skip(-self._skip_interval_ms()))
-        controls_row.addWidget(self.back_btn)
-
-        self.fwd_btn = QPushButton()
-        self.fwd_btn.setObjectName("controlButton")
-        self.fwd_btn.clicked.connect(lambda: self.skip(self._skip_interval_ms()))
-        controls_row.addWidget(self.fwd_btn)
-
-        self.skip_combo = QComboBox()
-        self.skip_combo.setObjectName("controlCombo")
-        for seconds in SKIP_PRESETS:
-            self.skip_combo.addItem(f"{seconds}s", seconds)
-        index = self.skip_combo.findData(self.skip_seconds)
-        if index < 0:
-            self.skip_combo.addItem(f"{self.skip_seconds}s", self.skip_seconds)
-            index = self.skip_combo.count() - 1
-        self.skip_combo.setCurrentIndex(index)
-        self.skip_combo.setToolTip("Skip interval")
-        self.skip_combo.currentIndexChanged.connect(self._on_skip_changed)
-        self._on_skip_changed(self.skip_combo.currentIndex())
-        controls_row.addWidget(self.skip_combo)
-        controls_row.addStretch()
-
-        self.mute_btn = QPushButton("Mute")
-        self.mute_btn.setObjectName("controlButton")
-        self.mute_btn.setCheckable(True)
-        self.mute_btn.clicked.connect(lambda checked: self.set_muted(checked, show_osd=True))
-        controls_row.addWidget(self.mute_btn)
-
-        self.volume_slider = QSlider(Qt.Orientation.Horizontal)
-        self.volume_slider.setObjectName("volumeSlider")
-        self.volume_slider.setRange(0, 100)
-        self.volume_slider.setValue(int(round(self.audio.volume() * 100)))
-        self.volume_slider.setMinimumWidth(54)
-        self.volume_slider.setMaximumWidth(92)
-        self.volume_slider.setAccessibleName("Volume")
-        self.volume_slider.valueChanged.connect(
-            lambda value: self.set_volume(value / 100.0, show_osd=False)
-        )
-        controls_row.addWidget(self.volume_slider)
-
-        self.speed_combo = QComboBox()
-        self.speed_combo.setObjectName("controlCombo")
-        self.speed_combo.setToolTip("Playback speed ([ and ])")
-        for speed in SPEEDS:
-            self.speed_combo.addItem(f"{speed:g}x", speed)
-        self.speed_combo.currentIndexChanged.connect(self._on_speed_changed)
-        controls_row.addWidget(self.speed_combo)
-        self.set_speed(1.0, show_osd=False)
-        controls_row.addStretch()
-
-        self.zoom_out_btn = QPushButton("−")
-        self.zoom_out_btn.setObjectName("controlButton")
-        self.zoom_out_btn.setToolTip("Zoom out")
-        self.zoom_out_btn.clicked.connect(lambda: self.zoom_by(1 / 1.15))
-        controls_row.addWidget(self.zoom_out_btn)
-
-        self.zoom_reset_btn = QPushButton("100%")
-        self.zoom_reset_btn.setObjectName("controlButton")
-        self.zoom_reset_btn.setToolTip("Reset zoom")
-        self.zoom_reset_btn.clicked.connect(self.reset_zoom)
-        controls_row.addWidget(self.zoom_reset_btn)
-
-        self.zoom_in_btn = QPushButton("+")
-        self.zoom_in_btn.setObjectName("controlButton")
-        self.zoom_in_btn.setToolTip("Zoom in")
-        self.zoom_in_btn.clicked.connect(lambda: self.zoom_by(1.15))
-        controls_row.addWidget(self.zoom_in_btn)
-
-        shell_layout.addLayout(controls_row)
-
-        controls_wrap = QHBoxLayout()
-        controls_wrap.setContentsMargins(0, 0, 0, 0)
-        controls_wrap.addStretch()
-        controls_wrap.addWidget(self.transport_shell, 1)
-        controls_wrap.addStretch()
-        bottom_layout.addLayout(controls_wrap)
-
-        for widget in (
-            self.frame_back_btn,
-            self.frame_fwd_btn,
-            self.exit_mini_btn,
-            self.mini_play_btn,
-            self.play_btn,
-            self.back_btn,
-            self.fwd_btn,
-            self.skip_combo,
-            self.mute_btn,
-            self.volume_slider,
-            self.speed_combo,
-            self.zoom_out_btn,
-            self.zoom_reset_btn,
-            self.zoom_in_btn,
-        ):
-            widget.installEventFilter(self)
+        controls = QWidgetAction(menu)
+        controls.setDefaultWidget(self.transport_shell)
+        menu.addAction(controls)
+        self.more_btn.setMenu(menu)
 
     def _build_menu(self):
         file_menu = self.menuBar().addMenu("File")
@@ -1388,6 +1384,8 @@ class Player(QMainWindow):
             action("Next Frame", "D", lambda: self._jog_steps(1)),
             action("Copy Timestamp", "Ctrl+Shift+C", self._copy_timestamp),
         ]
+        self._slow_motion_act = action("Slow Motion (0.1×)", "T", self._toggle_slow_motion)
+        self._slow_motion_act.setCheckable(True)
         self._add_mark_act = action("Add Bookmark", "B", self._add_bookmark)
         self._mark_actions = [
             action("Previous Bookmark", "Shift+N", lambda: self._navigate_bookmark(-1)),
@@ -1408,6 +1406,7 @@ class Player(QMainWindow):
         self._sync_review()
 
     def _fill_review_menu(self, menu):
+        menu.addAction(self._slow_motion_act)
         menu.addActions(self._frame_actions)
         menu.addSeparator()
         menu.addAction(self._add_mark_act)
@@ -2032,16 +2031,26 @@ class Player(QMainWindow):
 
     def set_speed(self, speed, show_osd=True):
         speed = clamp(float(speed), min(SPEEDS), max(SPEEDS))
+        slow = math.isclose(speed, SLOW_MOTION_RATE, abs_tol=1e-6)
+        if slow:
+            speed = SLOW_MOTION_RATE
+        else:
+            self._speed_before_slow_motion = speed
         self.player.setPlaybackRate(speed)
-        combo_index = self.speed_combo.findData(speed)
-        if combo_index >= 0:
-            blocker = QSignalBlocker(self.speed_combo)
-            self.speed_combo.setCurrentIndex(combo_index)
-            del blocker
+        self._slow_motion_act.setChecked(slow)
+        with QSignalBlocker(self.speed_combo):
+            # API clients can also choose a rate between presets.
+            self.speed_combo.setPlaceholderText(f"{speed:g}×")
+            self.speed_combo.setCurrentIndex(self.speed_combo.findData(speed))
         self._refresh_meta_label()
         self._update_state(rate=speed)
         if show_osd:
-            self.show_osd(f"{speed:g}x")
+            self.show_osd(f"{speed:g}×")
+
+    def _toggle_slow_motion(self):
+        self.set_speed(
+            SLOW_MOTION_RATE if self._slow_motion_act.isChecked() else self._speed_before_slow_motion
+        )
 
     def _on_speed_changed(self, _index):
         self.set_speed(float(self.speed_combo.currentData()), show_osd=True)
@@ -2398,7 +2407,10 @@ class Player(QMainWindow):
         self._update_subtitle_display(position)
 
     def _update_time(self, position, duration):
-        precise = duration > 0 and self.player.playbackState() != QMediaPlayer.PlaybackState.PlayingState
+        precise = duration > 0 and (
+            self.player.playbackState() != QMediaPlayer.PlaybackState.PlayingState
+            or self._slow_motion_act.isChecked()
+        )
         displayed_time = (precise, position if precise else position // 1000, duration // 1000)
         if displayed_time == self._displayed_time:
             self._update_state(position_ms=position, duration_ms=duration)
@@ -2415,7 +2427,6 @@ class Player(QMainWindow):
         playing = state == QMediaPlayer.PlaybackState.PlayingState
         icon = transport_icon(playing)
         self.play_btn.setIcon(icon)
-        self.mini_play_btn.setIcon(icon)
         self._paused_frame_ms = None
         if state == QMediaPlayer.PlaybackState.PausedState and self._owns_media_source():
             self._paused_frame_ms = self._frame_position(self.video_item.videoSink().videoFrame())
@@ -2517,12 +2528,10 @@ class Player(QMainWindow):
             return
 
         self._pip_mode = enabled
-        self.mini_play_btn.setVisible(enabled)
         self.exit_mini_btn.setVisible(enabled)
-        self.transport_shell.setVisible(not enabled)
-        self.review_btn.setVisible(not enabled)
-        if sys.platform == "darwin":
-            self.replay_remote_btn.setVisible(not enabled)
+        for widget in (self.frame_back_btn, self.frame_fwd_btn, self.back_btn,
+                       self.fwd_btn, self.review_btn, self.more_btn):
+            widget.setVisible(not enabled)
         if enabled:
             self._pip_restore_geometry = self.saveGeometry()
             self._pip_restore_fullscreen = self.isFullScreen()
@@ -2585,7 +2594,7 @@ class Player(QMainWindow):
         self._update_state(fullscreen=self.isFullScreen())
         if not self.isFullScreen():
             self.unsetCursor()
-            self._set_overlay_visible(True)
+            self._on_pointer_activity()
         self._refresh_meta_label()
 
     def show_osd(self, text):
@@ -2598,24 +2607,17 @@ class Player(QMainWindow):
 
     def _on_pointer_activity(self):
         self._set_overlay_visible(True)
-        if self._should_auto_hide_overlay():
+        if self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
             self.overlay_timer.start(OVERLAY_HIDE_MS)
 
-    def _should_auto_hide_overlay(self):
-        return (
-            (self.isFullScreen() or self._pip_mode)
-            and self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
-            and not self.slider.isSliderDown()
-            and not self.volume_slider.isSliderDown()
-            and not QApplication.activePopupWidget()
-        )
-
     def _auto_hide_overlay(self):
-        if self._should_auto_hide_overlay():
-            self._set_overlay_visible(False)
-        elif self.isFullScreen() or self._pip_mode:
-            if self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
-                self.overlay_timer.start(OVERLAY_HIDE_MS)
+        if self.player.playbackState() != QMediaPlayer.PlaybackState.PlayingState:
+            return
+        if (self.timeline_shell.underMouse() or self.slider.isSliderDown()
+                or self.volume_slider.isSliderDown() or QApplication.activePopupWidget()):
+            self.overlay_timer.start(OVERLAY_HIDE_MS)
+            return
+        self._set_overlay_visible(False)
 
     def _set_overlay_visible(self, visible):
         if self._overlay_visible == visible:
@@ -2672,9 +2674,7 @@ class Player(QMainWindow):
         self.view.setGeometry(rect)
 
         top_height = 0
-        timeline_height = self.timeline_shell.sizeHint().height()
-        transport_height = self.transport_shell.sizeHint().height()
-        bottom_height = timeline_height + (16 if self._pip_mode else transport_height + 22)
+        bottom_height = self.bottom_panel.layout().sizeHint().height()
         if not self.welcome.isHidden():
             self.welcome.adjustSize()
             self.welcome.move(

@@ -20,7 +20,7 @@ Video Player is an open source macOS player for reviewing local video. Step thro
 - Smooth timeline scrubbing with `5s`, `10s`, and `30s` skip intervals
 - Optional Remote Mode for one-handed replay with Xencelabs Quick Keys, even while another app has focus
 - Zoom, fit, fill, and stretch crop modes
-- Playback speed control from `0.25x` to `3x`
+- Playback speed control from `0.1×` to `3×`
 - Keyboard shortcuts for play/pause, seek, fullscreen, mute, zoom, and crop modes
 - External `.srt` subtitle loading with enable/disable, delay, size, and color controls
 - Resume playback memory for longer videos
@@ -80,6 +80,10 @@ python3 video_player.py --control-port 9988
 ## Review a sequence
 
 Open **Review** beside the timeline or right-click the video. These controls work with Remote Mode on or off.
+
+Press **T** to watch at one-tenth speed. Press it again to restore your previous speed, or **3** for normal speed. You can also choose **0.1×** from the speed selector. Changing speed while paused keeps the current frame on screen.
+
+The single control bar fades during playback. Move the pointer to bring it back. Use **•••** for volume, zoom, skip interval and Remote Mode.
 
 | Key | Action |
 | --- | --- |
@@ -186,6 +190,8 @@ More release details live in [video-player-build/README.md](video-player-build/R
 ## Keyboard Shortcuts
 
 - `Space` or `K`: play/pause
+- `T` toggles 0.1× slow motion and `3` returns to 1×
+- `[` and `]` step through the speed presets
 - `Left` / `Right` or `J` / `L`: seek by the selected skip interval
 - `Shift+Left` / `Shift+Right`: seek `10s`
 - `Option+Left` / `Option+Right`: seek `30s`
@@ -199,7 +205,7 @@ More release details live in [video-player-build/README.md](video-player-build/R
 
 ## Xencelabs Quick Keys Remote Mode
 
-Click **Remote Mode** next to the playback controls to use Quick Keys while entering stats in another app. Video Player remembers whether you left Remote Mode on or off. The timeline, playback buttons, and regular keyboard shortcuts are available in either mode.
+Choose **••• → Remote Mode** to use Quick Keys while entering stats in another app. Video Player remembers whether you left Remote Mode on or off. The timeline, playback buttons, and regular keyboard shortcuts are available in either mode.
 
 The packaged app includes the video decoder and Quick Keys setup. Drag Video Player into Applications, open it, and connect Quick Keys by USB cable or its paired wireless receiver. Remote Mode starts enabled on a new installation, and the app applies the screen labels and dial settings automatically.
 

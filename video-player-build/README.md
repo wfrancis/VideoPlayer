@@ -52,8 +52,9 @@ compares the HTTP version and build with the bundle metadata. It closes only
 the test instance and removes its temporary settings, even if a check fails.
 Omit the app path to check the installed copy.
 
-Pass a seekable clip several seconds long to check muted playback, pause and
-seek. You can generate a silent sample with a full FFmpeg installation.
+Pass a seekable clip at least four seconds long to check muted playback, pause,
+seek and measured 0.1× playback. You can generate a silent sample with a full
+FFmpeg installation.
 
 ```bash
 ffmpeg -n -f lavfi -i testsrc2=size=640x360:rate=30 -t 8 -c:v libx264 /tmp/video_player_smoke.mp4
